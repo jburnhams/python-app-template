@@ -14,7 +14,9 @@
 import { defineVisualConfig } from 'strata-react/visual'
 import { handlers } from './src/mocks/handlers'
 
+// The clock is frozen: the System screen's "up 4 h" is the time since the server started, which moves every run otherwise.
 export default defineVisualConfig({
+  time: '2026-11-09T12:00:00Z',
   storybook: 'storybook-static',
   app: {
     dir: 'dist-visual',

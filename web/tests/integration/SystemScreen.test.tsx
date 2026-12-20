@@ -1,9 +1,10 @@
+import { HttpResponse, http } from 'msw'
 import { createQueryClient } from 'strata-react'
 import { describe, expect, it } from 'vite-plus/test'
 import { keys } from '../../src/api'
 import { systemStatus } from '../../src/mocks/fixtures'
 import { systemError, systemNearlyFull, systemUnread } from '../../src/mocks/handlers'
-import { openApp, screen } from '../utils/render'
+import { openApp, screen, waitFor } from '../utils/render'
 import { server } from '../utils/server'
 
 describe('System', () => {
@@ -47,6 +48,29 @@ describe('System', () => {
     server.use(systemError)
     openApp('/system')
     expect(await screen.findByRole('alert')).toHaveTextContent('The server could not answer (503)')
+  })
+})
+
+describe('System, polling', () => {
+  it('pauses and resumes the readings; resuming reads at once', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/api/system', () => {
+        reads++
+        return HttpResponse.json(systemStatus)
+      }),
+    )
+    const { user } = openApp('/system')
+    expect(await screen.findByText(/^Updated /)).toBeInTheDocument()
+    const first = reads
+    const pause = screen.getByRole('button', { name: 'Pause updates' })
+    await user.click(pause)
+    expect(pause).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/^Paused\. Last updated /)).toBeInTheDocument()
+    expect(reads).toBe(first)
+    await user.click(pause)
+    expect(pause).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(reads).toBeGreaterThan(first)) // the poll reads again as soon as it is resumed
   })
 })
 

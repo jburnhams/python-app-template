@@ -14,7 +14,9 @@
 import { defineVisualConfig } from 'strata-react/visual'
 import { handlers } from './src/mocks/handlers'
 
+// The clock is frozen: the System screen's "up 4 h" is the time since the server started, which moves every run otherwise.
 export default defineVisualConfig({
+  time: '2026-11-09T12:00:00Z',
   storybook: 'storybook-static',
   app: {
     dir: 'dist-visual',
@@ -35,8 +37,15 @@ export default defineVisualConfig({
           selected: {
             setup: async page => {
               // React Aria draws the checkbox over a visually hidden input, which Playwright will not click: Space on it, as the keyboard chooses a row.
-              await page.getByRole('checkbox', { name: 'Select Welcome, Frances!' }).press('Space')
-              await page.getByRole('checkbox', { name: 'Select Hello, Ken!' }).press('Space')
+              // A press that lands while the page is still settling is lost (the CI runner lost one now and then), so wait for the page to be quiet and press again until the row is checked.
+              await page.waitForLoadState('networkidle')
+              for (const name of ['Select Welcome, Frances!', 'Select Hello, Ken!']) {
+                const box = page.getByRole('checkbox', { name })
+                for (let attempt = 0; attempt < 5 && !(await box.isChecked()); attempt++) {
+                  await box.press('Space')
+                  await page.waitForTimeout(200)
+                }
+              }
               await page.getByRole('button', { name: 'Remove 2' }).waitFor()
             },
           },

@@ -3,23 +3,20 @@
 // folder with its disk) plus this app's own numbers. The finding answers with the home disk's state, from the same thresholds the meter draws; then the next questions in order:
 // how full is the disk and what is it full of (a Meter with named thresholds, a CompositionBar
 // with its table), what is running (Status words, never colour alone), and where to go next
-// (LinkCards). The read is polled; a poll that fails keeps the last readings on screen and says
-// how old they are (DataView's stale notice), so a restarting server does not blank the page.
-import type { ReactNode } from 'react'
+// (LinkCards). The read is polled (usePoll, with a PauseButton) and drawn by strata-react's SystemPanel
+// (server, folders with their disk, services), so a poll that fails keeps the last readings on screen
+// with a stale notice; the app adds only what is its own: the greetings count and what the disk is full of.
 import {
   CompositionBar,
   crossedThreshold,
-  DataView,
-  EmptyState,
   format,
   LinkCard,
   LinkCardList,
-  Meter,
   type MeterThreshold,
   PageHeader,
-  Skeleton,
-  StaleNotice,
-  Status,
+  PauseButton,
+  SystemPanel,
+  usePoll,
   useLoad,
 } from 'strata-react'
 import { api, type Folder, keys, type SystemStatus } from '../api'
@@ -61,136 +58,68 @@ export function describeDisk(s: SystemStatus, answering = true): string {
     : `The data disk is ${format.percent(share)} full, with ${left}. Nothing needs doing yet.`
 }
 
-/** One row of the Running list: a term and what it is now. */
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-6">
-      <dt className="w-28 shrink-0 text-muted-foreground">{term}</dt>
-      <dd>{children}</dd>
-    </div>
-  )
-}
-
-function SystemSkeleton() {
-  return (
-    <div className="grid gap-10" aria-hidden>
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-24 w-full max-w-xl" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {[0, 1, 2].map(i => (
-          <Skeleton key={i} className="h-28" />
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function SystemScreen() {
-  const load = useLoad({ queryKey: keys.system, queryFn: () => api.get('/api/system') as Promise<SystemStatus>, refetchInterval: 60_000 })
+  const poll = usePoll({ every: 60_000 })
+  const load = useLoad({ queryKey: keys.system, queryFn: () => api.get('/api/system') as Promise<SystemStatus>, poll })
   // Readings kept from an earlier poll are still shown, but the server is not answering now.
   const answering = !(load.status === 'ready' && load.stale)
+  const data = load.status === 'ready' ? load.data : undefined
+  const disk = data && homeDisk(data)
 
   return (
     <>
       <PageHeader
         title="System"
         scope="This computer, checked every minute"
-        finding={load.status === 'ready' ? { text: describeDisk(load.data, answering) } : undefined}
+        finding={data ? { text: describeDisk(data, answering) } : undefined}
       />
-      <DataView
-        state={load}
-        isEmpty={() => false}
-        skeleton={<SystemSkeleton />}
-        staleNotice={stale => <StaleNotice stale={stale} shown={when => `These readings are from ${when}.`} />}
-        empty={<EmptyState title="No readings">The server sent nothing to report.</EmptyState>}
-      >
-        {s => {
-          const disk = homeDisk(s)
-          const home = s.folders?.find(f => f.name === 'home')
-          return (
-            <div className="grid gap-10">
-              <section aria-labelledby="disk" className="grid max-w-xl gap-3">
-                <h2 id="disk" className="type-heading">
-                  Data disk
-                </h2>
-                <p className="type-body-sm text-muted-foreground">
-                  The app’s settings and database are in <span className="font-mono text-foreground">{home?.path ?? format.missing}</span>,
-                  on this disk.
-                </p>
-                {disk ? (
-                  <>
-                    <Meter
-                      label="Data disk space used"
-                      value={disk.used}
-                      max={disk.size}
-                      thresholds={diskThresholds}
-                      detail={ofSize(disk.used, disk.size)}
-                    />
-                    <CompositionBar
-                      label={`${format.bytes(disk.size)} in all`}
-                      parts={[
-                        { key: 'app', label: 'This app’s data', value: s.home_bytes },
-                        { key: 'other', label: 'Everything else', value: Math.max(0, disk.used - s.home_bytes) },
-                      ]}
-                      total={disk.size}
-                      restLabel="Free"
-                      formatValue={v => format.bytes(v)}
-                    />
-                  </>
-                ) : (
-                  <p className="type-body-sm">The disk could not be read.</p>
-                )}
-              </section>
-
-              <section aria-labelledby="running" className="grid gap-3">
-                <h2 id="running" className="type-heading">
-                  Running
-                </h2>
-                <dl className="grid max-w-xl gap-2 type-body-sm">
-                  <Fact term="Server">
-                    {answering ? <Status tone="success">Answering</Status> : <Status tone="danger">Not answering</Status>}
-                    <span className="ml-2 tabular-nums">version {s.version}</span>
-                  </Fact>
-                  <Fact term="Started">{format.dateTime(s.started_at)}</Fact>
-                  <Fact term="Source">
-                    <span className="font-mono">{s.commit ? s.commit.slice(0, 12) : 'Installed package'}</span>
-                  </Fact>
-                  <Fact term="Python">
-                    <span className="tabular-nums">{s.python}</span>
-                  </Fact>
-                  <Fact term="Platform">{s.platform}</Fact>
-                  <Fact term="Greetings kept">
-                    <span className="tabular-nums">{format.integer(s.greetings)}</span>
-                  </Fact>
-                </dl>
-              </section>
-
-              <section aria-labelledby="next" className="grid gap-3">
-                <h2 id="next" className="type-heading">
-                  Go to
-                </h2>
-                <LinkCardList label="Places to go from here">
-                  <LinkCard
-                    to="/settings"
-                    title="Settings"
-                    description="Change the default greeting and how greetings end, or choose light or dark."
-                  />
-                  <LinkCard
-                    href={api.url('/api/docs')}
-                    title="API reference"
-                    description="Every endpoint the server answers, with a form to try each one."
-                  />
-                  <LinkCard
-                    href={api.url('/api/health')}
-                    title="Health check"
-                    description="The JSON a monitor polls to see that the server is up."
-                  />
-                </LinkCardList>
-              </section>
-            </div>
-          )
-        }}
-      </DataView>
+      <div className="grid gap-10">
+        <PauseButton poll={poll} />
+        <SystemPanel
+          load={load}
+          thresholds={diskThresholds}
+          facts={data ? [{ term: 'Greetings kept', value: <span className="tabular-nums">{format.integer(data.greetings)}</span> }] : []}
+        />
+        {data && disk && (
+          <section aria-labelledby="full" className="grid max-w-xl gap-3">
+            <h2 id="full" className="type-heading">
+              What the disk is full of
+            </h2>
+            <CompositionBar
+              label={`${format.bytes(disk.size)} in all`}
+              parts={[
+                { key: 'app', label: 'This app’s data', value: data.home_bytes },
+                { key: 'other', label: 'Everything else', value: Math.max(0, disk.used - data.home_bytes) },
+              ]}
+              total={disk.size}
+              restLabel="Free"
+              formatValue={v => format.bytes(v)}
+            />
+          </section>
+        )}
+        <section aria-labelledby="next" className="grid gap-3">
+          <h2 id="next" className="type-heading">
+            Go to
+          </h2>
+          <LinkCardList label="Places to go from here">
+            <LinkCard
+              to="/settings"
+              title="Settings"
+              description="Change the default greeting and how greetings end, or choose light or dark."
+            />
+            <LinkCard
+              href={api.url('/api/docs')}
+              title="API reference"
+              description="Every endpoint the server answers, with a form to try each one."
+            />
+            <LinkCard
+              href={api.url('/api/health')}
+              title="Health check"
+              description="The JSON a monitor polls to see that the server is up."
+            />
+          </LinkCardList>
+        </section>
+      </div>
     </>
   )
 }

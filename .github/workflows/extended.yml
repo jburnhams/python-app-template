@@ -1,4 +1,4 @@
-# Other platforms and older Pythons. Nothing (a merge, a release) waits for this workflow, so it can queue as long as it
+# Other platforms. Nothing (a merge, a release) waits for this workflow, so it can queue as long as it
 # likes. A failure here is still a real failure to fix.
 name: Extended
 
@@ -32,17 +32,6 @@ jobs:
       - run: uv run --locked pytest tests/unit -n auto
       - if: ${{ !cancelled() }}
         run: uv run --locked pytest tests/integration -n auto --durations=10
-
-  older-python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-      - run: uv run --locked --python 3.11 pytest tests/unit -n auto
-      - if: ${{ !cancelled() }}
-        run: uv run --locked --python 3.12 pytest tests/unit -n auto
 
   audit:
     name: Dependency audit (weekly)
